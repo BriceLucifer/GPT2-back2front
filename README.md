@@ -60,7 +60,7 @@ There are three main workflows:
 3. Instruction fine-tuning
    The project formats `instruction / input / output` examples into prompt-response training data, masks the prompt portion from the loss, and continues training from pretrained GPT-2 weights.
 
-The backend serves both normal generation and streaming chat. The frontend calls the streaming chat endpoint and displays the current device and loaded model.
+The backend serves both normal generation and streaming chat. The frontend calls the streaming chat endpoint and displays the current device and loaded model. Model loading is lazy, so the API can start even before a local checkpoint or pretrained cache is ready.
 
 ## File Guide
 
@@ -91,15 +91,13 @@ The backend serves both normal generation and streaming chat. The frontend calls
 
 ### Training Files
 
-- [dataload.py](/Users/yunxiang/Nexus/buildLLM/gpt2/dataload.py)
-  Builds a token dataset from raw text using sliding windows. Used by `train.py`.
-
 - [train.py](/Users/yunxiang/Nexus/buildLLM/gpt2/train.py)
   Trains the model on any `.txt` file.
   Supports:
   - training from scratch
   - continuing from pretrained GPT-2
   - configurable context length, stride, batch size, learning rate, and device
+  - built-in sliding-window token dataloader for raw text training
 
 - [train_instruct.py](/Users/yunxiang/Nexus/buildLLM/gpt2/train_instruct.py)
   Instruction fine-tuning script.

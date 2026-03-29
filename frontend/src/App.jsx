@@ -15,6 +15,7 @@ export default function App() {
   const [topK, setTopK] = useState(20);
   const [maxNewTokens, setMaxNewTokens] = useState(120);
   const [loading, setLoading] = useState(false);
+  const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState("");
   const [health, setHealth] = useState(null);
 
@@ -46,6 +47,7 @@ export default function App() {
     setMessages(nextMessages);
     setDraft("");
     setLoading(true);
+    setStreaming(false);
     setError("");
 
     try {
@@ -76,6 +78,7 @@ export default function App() {
       let accumulated = "";
 
       setMessages([...nextMessages, { role: "assistant", content: "" }]);
+      setStreaming(true);
 
       while (true) {
         const { value, done } = await reader.read();
@@ -95,6 +98,7 @@ export default function App() {
       setMessages(messages);
     } finally {
       setLoading(false);
+      setStreaming(false);
     }
   }
 
@@ -105,6 +109,7 @@ export default function App() {
         content: "Conversation cleared. Ask the model something new.",
       },
     ]);
+    setStreaming(false);
     setError("");
   }
 
@@ -180,7 +185,7 @@ export default function App() {
                 <p className="message-body">{message.content}</p>
               </article>
             ))}
-            {loading ? (
+            {loading && !streaming ? (
               <article className="message-card assistant pending">
                 <p className="message-role">assistant</p>
                 <p className="message-body">Generating...</p>

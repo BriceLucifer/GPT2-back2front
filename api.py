@@ -54,6 +54,7 @@ class ModelRuntime:
         self.device = get_best_device()
         self.tokenizer: tiktoken.Encoding | None = None
         self.source = "unloaded"
+        self.last_error: str | None = None
 
     def get_tokenizer(self) -> tiktoken.Encoding:
         if self.tokenizer is None:
@@ -64,6 +65,7 @@ class ModelRuntime:
         self.device = get_best_device(device)
         self.model, self.cfg = load_pretrained_gpt2(model_name=model_name, device=self.device)
         self.source = f"pretrained:{model_name}"
+        self.last_error = None
 
     def load_checkpoint(self, checkpoint_path: str, device: str | None = None):
         self.device = get_best_device(device)
@@ -87,15 +89,24 @@ class ModelRuntime:
         self.model = model
         self.cfg = cfg
         self.source = f"checkpoint:{checkpoint_file}"
+        self.last_error = None
 
-    def generate(self, request: GenerateRequest) -> str:
-        if self.model is None or self.cfg is None:
-            latest_checkpoint = get_latest_checkpoint_path()
+    def ensure_model_loaded(self):
+        if self.model is not None and self.cfg is not None:
+            return
+
+        latest_checkpoint = get_latest_checkpoint_path()
+        try:
             if latest_checkpoint is not None:
                 self.load_checkpoint(str(latest_checkpoint), self.device)
             else:
                 self.load_pretrained("gpt2", self.device)
+        except Exception as exc:
+            self.last_error = str(exc)
+            raise
 
+    def generate(self, request: GenerateRequest) -> str:
+        self.ensure_model_loaded()
         return generate_text(
             prompt=request.prompt,
             model=self.model,
@@ -162,11 +173,6 @@ def iter_clean_reply_chunks(chunks):
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    latest_checkpoint = get_latest_checkpoint_path()
-    if latest_checkpoint is not None:
-        runtime.load_checkpoint(str(latest_checkpoint), runtime.device)
-    else:
-        runtime.load_pretrained("gpt2", runtime.device)
     yield
 
 
@@ -182,11 +188,15 @@ app.add_middleware(
 
 @app.get("/health")
 def health():
+    latest_checkpoint = get_latest_checkpoint_path()
     return {
         "status": "ok",
         "device": runtime.device,
         "source": runtime.source,
         "artifacts_dir": str(ARTIFACTS_DIR),
+        "model_loaded": runtime.model is not None and runtime.cfg is not None,
+        "latest_checkpoint": str(latest_checkpoint) if latest_checkpoint is not None else None,
+        "last_error": runtime.last_error,
     }
 
 
@@ -242,12 +252,7 @@ def chat(request: ChatRequest):
 
 @app.post("/chat/stream")
 def chat_stream(request: ChatRequest):
-    if runtime.model is None or runtime.cfg is None:
-        latest_checkpoint = get_latest_checkpoint_path()
-        if latest_checkpoint is not None:
-            runtime.load_checkpoint(str(latest_checkpoint), runtime.device)
-        else:
-            runtime.load_pretrained("gpt2", runtime.device)
+    runtime.ensure_model_loaded()
 
     prompt = format_chat_prompt(
         messages=[message.model_dump() for message in request.messages],

@@ -4,9 +4,10 @@ from copy import deepcopy
 
 import torch
 import torch.nn.functional as F
+import tiktoken
+from torch.utils.data import DataLoader, Dataset
 
 from config import GPT_CONFIG_124M
-from dataload import create_dataloader
 from main import PRETRAINED_MODEL_CONFIGS, get_best_device, load_pretrained_gpt2
 from model import GPTModel
 
@@ -18,6 +19,49 @@ def read_text_file(path: str) -> str:
 def split_text(text: str, train_ratio: float) -> tuple[str, str]:
     split_idx = int(len(text) * train_ratio)
     return text[:split_idx], text[split_idx:]
+
+
+class GPTTextDataset(Dataset):
+    def __init__(self, txt: str, tokenizer: tiktoken.Encoding, max_length: int, stride: int) -> None:
+        self.input_ids: list[torch.Tensor] = []
+        self.target_ids: list[torch.Tensor] = []
+
+        token_ids = tokenizer.encode(txt, allowed_special={"<|endoftext|>"})
+        if len(token_ids) <= max_length:
+            return
+
+        for start_idx in range(0, len(token_ids) - max_length, stride):
+            input_chunk = token_ids[start_idx : start_idx + max_length]
+            target_chunk = token_ids[start_idx + 1 : start_idx + max_length + 1]
+            self.input_ids.append(torch.tensor(input_chunk, dtype=torch.long))
+            self.target_ids.append(torch.tensor(target_chunk, dtype=torch.long))
+
+    def __len__(self) -> int:
+        return len(self.input_ids)
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.input_ids[idx], self.target_ids[idx]
+
+
+def create_dataloader(
+    txt: str,
+    batch_size: int,
+    max_length: int,
+    stride: int,
+    shuffle: bool,
+    drop_last: bool,
+) -> tuple[DataLoader, tiktoken.Encoding]:
+    tokenizer = tiktoken.get_encoding("gpt2")
+    dataset = GPTTextDataset(txt, tokenizer=tokenizer, max_length=max_length, stride=stride)
+    return (
+        DataLoader(
+            dataset,
+            batch_size=batch_size,
+            shuffle=shuffle,
+            drop_last=drop_last,
+        ),
+        tokenizer,
+    )
 
 
 def calc_loss_batch(input_batch: torch.Tensor, target_batch: torch.Tensor, model: GPTModel, device: str) -> torch.Tensor:
@@ -59,6 +103,11 @@ def train_model(args: argparse.Namespace) -> Path:
 
     if args.init == "pretrained":
         model, cfg = load_pretrained_gpt2(args.model_name, device=device)
+        cfg["context_length"] = min(cfg["context_length"], args.context_length)
+        if model.pos_emb.weight.size(0) != cfg["context_length"]:
+            model.pos_emb.weight = torch.nn.Parameter(
+                model.pos_emb.weight[: cfg["context_length"]].detach().clone()
+            )
     else:
         cfg = build_training_config(args)
         model = GPTModel(cfg).to(device)

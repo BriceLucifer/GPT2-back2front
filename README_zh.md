@@ -60,7 +60,7 @@ curl http://127.0.0.1:8000/health
 3. Instruction 微调
    把 `instruction / input / output` 数据格式化成 prompt-response 训练样本，对 response 部分计算 loss，在预训练 GPT-2 权重基础上继续训练。
 
-后端负责提供普通生成、聊天生成和流式聊天接口；前端负责调用流式接口并显示当前设备和当前模型。
+后端负责提供普通生成、聊天生成和流式聊天接口；前端负责调用流式接口并显示当前设备和当前模型。模型现在采用延迟加载，所以即使本地还没有 checkpoint 或预训练缓存，API 也可以先启动。
 
 ## 文件说明
 
@@ -91,15 +91,13 @@ curl http://127.0.0.1:8000/health
 
 ### 训练文件
 
-- [dataload.py](/Users/yunxiang/Nexus/buildLLM/gpt2/dataload.py)
-  把原始文本切成滑动窗口 token 数据集，供 `train.py` 使用。
-
 - [train.py](/Users/yunxiang/Nexus/buildLLM/gpt2/train.py)
   用任意 `.txt` 文件训练模型。
   支持：
   - 从零训练
   - 从预训练 GPT-2 继续训练
   - 自定义上下文长度、步长、batch size、学习率和设备
+  - 内置原始文本滑动窗口 dataloader
 
 - [train_instruct.py](/Users/yunxiang/Nexus/buildLLM/gpt2/train_instruct.py)
   instruction finetuning 脚本。
